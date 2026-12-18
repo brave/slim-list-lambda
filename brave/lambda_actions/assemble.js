@@ -20,6 +20,8 @@ const REGIONAL_CATALOG_URL = 'https://raw.githubusercontent.com/brave/adblock-re
 
 // Separate from STATIC_RULE_URLS as we want to extract out the Ad-shield section from this list
 const UBLOCK_FILTERS_GENERAL = 'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-general.txt'
+// Separate from STATIC_RULE_URLS as we want to extract out the ad-shield sections from this list
+const EASYLIST_ADSERVERS = 'https://raw.githubusercontent.com/easylist/easylist/refs/heads/master/easylist/easylist_adservers.txt'
 
 /**
  * @file
@@ -92,8 +94,9 @@ const start = async args => {
 
   braveDebugLib.log('About to fetch and add rules from static lists')
   // fetch `filtersGeneralList` separate as we want to extract out Ad-Shield section
-  const [filtersGeneralList, ...staticRuleLists] = await Promise.all([
+  const [filtersGeneralList, easylistAdserversList, ...staticRuleLists] = await Promise.all([
     fetch(UBLOCK_FILTERS_GENERAL).then(r => r.text()),
+    fetch(EASYLIST_ADSERVERS).then(r => r.text()),
     ...STATIC_RULE_URLS.map(url => fetch(url).then(r => r.text()))
   ])
 
@@ -107,6 +110,21 @@ const start = async args => {
     staticRuleLists.push(filteredGeneralRules.join('\n'))
   } else {
     const msg = 'Ad-Shield section not found in filters-general. We are unable to parse Ad-Shield rules for slim-list.'
+    braveDebugLib.log(msg)
+    throw Error(msg)
+  }
+
+  // filter out ad-shield section from easylist_adservers, add to slim-list rules
+  // the section is bounded by two `! ad-shield` comment lines
+  const adserversLines = easylistAdserversList.split('\n')
+  const adserversStartIndex = adserversLines.findIndex(line => line.startsWith('! ad-shield'))
+  const adserversEndIndex = adserversLines.findIndex((line, index) => index > adserversStartIndex && line.startsWith('! ad-shield'))
+  if (adserversStartIndex !== -1 && adserversEndIndex !== -1 && (adserversStartIndex + 1) < adserversEndIndex) {
+    const adserversRules = adserversLines.slice(adserversStartIndex + 1, adserversEndIndex)
+    braveDebugLib.log(`Found ${adserversRules.length} ad-shield lines in easylist_adservers`)
+    staticRuleLists.push(adserversRules.join('\n'))
+  } else {
+    const msg = 'ad-shield section not found in easylist_adservers. We are unable to parse ad-shield rules for slim-list.'
     braveDebugLib.log(msg)
     throw Error(msg)
   }
